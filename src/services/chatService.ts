@@ -30,6 +30,14 @@ interface SendMessageResponse {
   message?: string;
 }
 
+export interface VoiceSession {
+  api_key: string;
+  websocket_url: string;
+  model: string;
+  language_hints: string[];
+  max_seconds: number;
+}
+
 interface TranscribeResponse {
   success: boolean;
   data?: {
@@ -155,6 +163,15 @@ export const chatService = {
         token,
       }
     );
+  },
+
+  /** A short-lived Soniox key for one live recording (Premium); 402 / 503 mean "use the phone's engine". */
+  startVoiceSession: async (): Promise<ApiResponse<VoiceSession>> => {
+    const token = await getAuthToken();
+    return apiRequest<VoiceSession>(API_CONFIG.ENDPOINTS.CHAT_VOICE_SESSION, {
+      method: 'POST',
+      token,
+    });
   },
 
   transcribeAudio: async (audioFile: {

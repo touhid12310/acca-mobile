@@ -155,6 +155,18 @@
         {
           "userTrackingPermission": "AccountE uses this to measure which of our ads brought you here. Your financial data is never shared."
         }
+      ],
+      [
+        "@siteed/audio-studio",
+        {
+          "enablePhoneStateHandling": false,
+          "enableNotifications": false,
+          "enableBackgroundAudio": false,
+          "enableDeviceDetection": false,
+          "iosConfig": {
+            "microphoneUsageDescription": "AccountE uses the microphone so you can speak transactions and questions to the AI assistant."
+          }
+        }
       ]
     ],
     "experiments": {

@@ -92,6 +92,7 @@ const API_CONFIG = {
     CHAT_MESSAGES: '/chat/messages',
     CHAT_SAVE_EXPENSE: '/chat/messages',
     CHAT_TRANSCRIBE: '/chat/transcribe',
+    CHAT_VOICE_SESSION: '/chat/voice-session',
 
     // Schedules (repeating transactions)
     SCHEDULES: '/schedules',

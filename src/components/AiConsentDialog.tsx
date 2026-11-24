@@ -38,7 +38,7 @@ const POINTS: { icon: LucideIcon; title: string; text: string }[] = [
   {
     icon: Server,
     title: "Where it goes",
-    text: "To AccountE AI (run on a third-party AI provider) through our servers.",
+    text: "To AccountE AI (run on third-party AI providers) through our servers. Live voice goes straight to our speech-to-text provider and is not stored.",
   },
   {
     icon: ShieldCheck,

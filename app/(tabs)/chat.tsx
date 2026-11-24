@@ -44,6 +44,7 @@ import {
 } from "../../src/components/chat/LoanEntryCard";
 import { CameraCaptureModal } from "../../src/components/common/CameraCaptureModal";
 import { useAssistantSuggestions, type AssistantSuggestion } from "../../src/hooks/useAssistantSuggestions";
+import { useLiveVoice } from "../../src/hooks/useLiveVoice";
 import {
   compatibleImagePickerOptions,
   uploadFileFromAsset,
@@ -676,6 +677,32 @@ export default function ChatScreen() {
       combineInputAndTranscript(voiceBaseInputRef.current, voiceText),
     );
   }, []);
+
+  // Live voice (Soniox, Premium). The phone's own engine below is the fallback.
+  const voiceStartingRef = useRef(false);
+  const liveVoice = useLiveVoice({
+    onStart: useCallback(() => {
+      setIsRecording(true);
+      setIsTranscribing(false);
+    }, []),
+    onText: useCallback(
+      (text: string) => {
+        voiceInterimTranscriptRef.current = text;
+        applyVoiceTextToInput();
+      },
+      [applyVoiceTextToInput],
+    ),
+    onEnd: useCallback(() => {
+      voiceFinalTranscriptRef.current = mergeTranscriptText(
+        voiceFinalTranscriptRef.current,
+        voiceInterimTranscriptRef.current,
+      );
+      voiceInterimTranscriptRef.current = "";
+      applyVoiceTextToInput();
+      setIsRecording(false);
+      setIsTranscribing(false);
+    }, [applyVoiceTextToInput]),
+  });
 
   useEffect(() => {
     if (!SpeechRecognitionModule) {
@@ -1417,6 +1444,20 @@ export default function ChatScreen() {
 
   // Handle voice recording
   const startRecording = async () => {
+    // Asking our API for the key takes a moment; the spinner covers it and a second tap is ignored.
+    if (voiceStartingRef.current) return;
+    voiceStartingRef.current = true;
+    voiceBaseInputRef.current = normalizeTranscriptText(inputText);
+    voiceFinalTranscriptRef.current = "";
+    voiceInterimTranscriptRef.current = "";
+    setIsTranscribing(true);
+    try {
+      if ((await liveVoice.start(user?.id)) !== "fallback") return;
+    } finally {
+      voiceStartingRef.current = false;
+      setIsTranscribing(false);
+    }
+
     try {
       if (!SpeechRecognitionModule) {
         notifyToast.warning(
@@ -1493,7 +1534,10 @@ export default function ChatScreen() {
   };
 
   const toggleRecording = () => {
-    if (isRecording) {
+    if (liveVoice.isLive()) {
+      setIsTranscribing(true);
+      liveVoice.stop();
+    } else if (isRecording) {
       stopRecording();
     } else {
       startRecording();
@@ -2407,7 +2451,9 @@ export default function ChatScreen() {
                 style={{ color: colors.error, marginLeft: 8, fontSize: 12 }}
               >
                 {isTranscribing
-                  ? "Finishing voice input..."
+                  ? isRecording
+                    ? "Finishing voice input..."
+                    : "Starting voice input..."
                   : "Listening... Tap stop when done"}
               </Text>
             </View>
