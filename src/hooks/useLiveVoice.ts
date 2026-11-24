@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
 import { notifyToast } from '../contexts/NotificationContext';
@@ -78,15 +79,18 @@ export function useLiveVoice({
     };
   }, []);
 
+  // Back on the chat screen (e.g. after buying Premium on Billing): try live voice again.
+  useFocusEffect(
+    useCallback(() => {
+      planBlockedRef.current = false;
+    }, []),
+  );
+
   const start = async (userId?: number | string | null): Promise<LiveVoiceStart> => {
     if (!recorder || !audioStudio || planBlockedRef.current || liveRef.current) return 'fallback';
 
-    const response = await chatService.startVoiceSession();
-    if (response.status === 402) planBlockedRef.current = true;
-    const body = response.success ? response.data : undefined;
-    const session = body && 'data' in body ? body.data : body;
-    if (!session?.api_key) return 'fallback';
-
+    // Consent and the mic come first: the key below must be used within 60 s,
+    // and someone reading the consent text for the first time can take longer.
     // The voice goes to a third-party AI (App Review 5.1.2(i)); "Not now" keeps the phone's engine.
     if (!(await ensureAiConsent(userId))) return 'fallback';
 
@@ -104,6 +108,13 @@ export function useLiveVoice({
       }
       return 'done';
     }
+
+    const response = await chatService.startVoiceSession();
+    if (response.status === 402) planBlockedRef.current = true;
+    const body = response.success ? response.data : undefined;
+    const session = body && 'data' in body ? body.data : body;
+    if (!session?.api_key) return 'fallback';
+
     // The screen closed or the app went away while we waited.
     if (unmountedRef.current || AppState.currentState !== 'active') return 'done';
 
