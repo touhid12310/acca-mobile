@@ -78,6 +78,7 @@ type SpeechRecognitionModuleType = {
   stop: () => void;
   start: (options: Record<string, unknown>) => void;
   isRecognitionAvailable: () => boolean;
+  getPermissionsAsync: () => Promise<{ granted: boolean; canAskAgain?: boolean }>;
   requestPermissionsAsync: () => Promise<{ granted: boolean; canAskAgain?: boolean }>;
   // Android-only: prompt the OS to download an offline voice model for a
   // locale. Optional — not present on every version/platform.
@@ -1444,9 +1445,12 @@ export default function ChatScreen() {
 
   // Handle voice recording
   const startRecording = async () => {
-    // Asking our API for the key takes a moment; the spinner covers it and a second tap is ignored.
+    // Starting takes a moment; the spinner covers it and a second tap is ignored.
     if (voiceStartingRef.current) return;
     voiceStartingRef.current = true;
+    // The spoken words are written into the box, and SafeTextInput remounts a
+    // focused box on every write — the keyboard would close and reopen each time.
+    Keyboard.dismiss();
     voiceBaseInputRef.current = normalizeTranscriptText(inputText);
     voiceFinalTranscriptRef.current = "";
     voiceInterimTranscriptRef.current = "";
@@ -1455,7 +1459,8 @@ export default function ChatScreen() {
       if ((await liveVoice.start(user?.id)) !== "fallback") return;
     } finally {
       voiceStartingRef.current = false;
-      setIsTranscribing(false);
+      // Live voice listens before start() returns; a quick stop's "Finishing" stays.
+      if (!liveVoice.isLive()) setIsTranscribing(false);
     }
 
     try {
@@ -1475,8 +1480,11 @@ export default function ChatScreen() {
         return;
       }
 
-      const permission =
-        await SpeechRecognitionModule.requestPermissionsAsync();
+      // Asking again when already allowed still flashes Android's permission screen.
+      let permission = await SpeechRecognitionModule.getPermissionsAsync();
+      if (!permission.granted) {
+        permission = await SpeechRecognitionModule.requestPermissionsAsync();
+      }
       if (!permission.granted) {
         if (permission.canAskAgain === false) {
           showPermissionSettingsAlert(
@@ -2252,11 +2260,10 @@ export default function ChatScreen() {
 
       {/* Messages */}
       {/* No keyboardVerticalOffset: the screen has no header, so this view's
-          frame already gives its true distance from the keyboard. */}
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
+          frame already gives its true distance from the keyboard. Android too:
+          its "pan" mode only lifts the window until the cursor line shows, which
+          left the rest of the composer (and the send / mic button) under the keyboard. */}
+      <KeyboardAvoidingView style={styles.flex} behavior="padding">
         {isLoadingHistory ? (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color={colors.primary} />
@@ -2378,6 +2385,9 @@ export default function ChatScreen() {
                 keyboardAppearance={isDark ? "dark" : "light"}
                 value={inputText}
                 onChangeText={setInputText}
+                // Voice writes the box until it stops; focused, every word would
+                // close and reopen the keyboard (SafeTextInput remounts on writes).
+                editable={!isRecording && !isTranscribing}
                 multiline
                 maxLength={2000}
               />
