@@ -1,9 +1,11 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
 import { notifyToast } from '../contexts/NotificationContext';
 import { ensureAiConsent } from '../services/aiConsent';
+import type { BillingOverview } from '../services/billingService';
 import chatService from '../services/chatService';
 import { showPermissionSettingsAlert } from '../utils/permissions';
 
@@ -61,6 +63,7 @@ export function useLiveVoice({
   onEnd: () => void;
 }) {
   const recorder = useRecorder();
+  const queryClient = useQueryClient();
   const liveRef = useRef<Live | null>(null);
   const planBlockedRef = useRef(false);
   const unmountedRef = useRef(false);
@@ -89,12 +92,20 @@ export function useLiveVoice({
   const start = async (userId?: number | string | null): Promise<LiveVoiceStart> => {
     if (!recorder || !audioStudio || planBlockedRef.current || liveRef.current) return 'fallback';
 
+    // The chat header already loads the billing overview: a plan without live
+    // voice goes straight to the phone's engine instead of waiting for a 402.
+    const plan = queryClient.getQueryData<BillingOverview | null>(['billing-overview'])?.current_plan;
+    if (plan && !('ai_bookkeeper' in (plan.features ?? {}))) return 'fallback';
+
     // Consent and the mic come first: the key below must be used within 60 s,
     // and someone reading the consent text for the first time can take longer.
     // The voice goes to a third-party AI (App Review 5.1.2(i)); "Not now" keeps the phone's engine.
     if (!(await ensureAiConsent(userId))) return 'fallback';
 
-    const permission = await audioStudio.AudioStudioModule.requestPermissionsAsync();
+    // Asking again when the mic is already allowed still opens Android's
+    // permission screen for a moment (slower, and it closes the keyboard).
+    let permission = await audioStudio.AudioStudioModule.getPermissionsAsync();
+    if (!permission?.granted) permission = await audioStudio.AudioStudioModule.requestPermissionsAsync();
     if (!permission?.granted) {
       if (permission?.canAskAgain === false) {
         showPermissionSettingsAlert(
@@ -109,17 +120,11 @@ export function useLiveVoice({
       return 'done';
     }
 
-    const response = await chatService.startVoiceSession();
-    if (response.status === 402) planBlockedRef.current = true;
-    const body = response.success ? response.data : undefined;
-    const session = body && 'data' in body ? body.data : body;
-    if (!session?.api_key) return 'fallback';
-
-    // The screen closed or the app went away while we waited.
-    if (unmountedRef.current || AppState.currentState !== 'active') return 'done';
-
-    // Soniox takes a temporary key in the protocols list (same as the web app).
-    const socket = new WebSocket(session.websocket_url, ['soniox-api-key', session.api_key]);
+    // Our API takes a second or two to hand out the key. Record meanwhile, so
+    // the user can talk as soon as they tap: the audio waits in `queue` until
+    // the socket is open.
+    const sessionRequest = chatService.startVoiceSession();
+    let socket: WebSocket | null = null;
     const queue: ArrayBuffer[] = [];
     let finalText = '';
     let recorderStopped = false;
@@ -128,7 +133,7 @@ export function useLiveVoice({
 
     // An empty text frame tells Soniox the audio is over; it then sends the last words.
     const endStream = () => {
-      if (ended || !recorderStopped || socket.readyState !== WebSocket.OPEN) return;
+      if (ended || !recorderStopped || socket?.readyState !== WebSocket.OPEN) return;
       ended = true;
       socket.send('');
     };
@@ -154,13 +159,65 @@ export function useLiveVoice({
         liveRef.current = null;
         clearTimeout(timer);
         if (!live.stopRequested) recorder.stopRecording().catch(() => undefined);
-        if (socket.readyState <= WebSocket.OPEN) socket.close();
+        if (socket && socket.readyState <= WebSocket.OPEN) socket.close();
         onEnd();
       },
     };
 
-    socket.onopen = () => {
-      socket.send(
+    // The screen closed while consent or the mic permission was being asked.
+    if (unmountedRef.current) return 'done';
+    liveRef.current = live;
+    const recordingStartedAt = Date.now();
+    try {
+      await recorder.startRecording({
+        sampleRate: SAMPLE_RATE,
+        channels: 1,
+        encoding: 'pcm_16bit',
+        interval: 250,
+        output: { primary: { enabled: false } },
+        onAudioStream: async ({ data }) => {
+          if (ended || typeof data !== 'string') return;
+          const chunk = toBytes(data);
+          if (socket?.readyState === WebSocket.OPEN) socket.send(chunk);
+          else queue.push(chunk);
+        },
+      });
+    } catch {
+      liveRef.current = null;
+      return 'fallback';
+    }
+    // The screen closed while the recorder was starting.
+    if (liveRef.current !== live) {
+      recorder.stopRecording().catch(() => undefined);
+      return 'done';
+    }
+    onStart();
+
+    const response = await sessionRequest;
+    if (response.status === 402) planBlockedRef.current = true;
+    const body = response.success ? response.data : undefined;
+    const session = body && 'data' in body ? body.data : body;
+
+    // Finished meanwhile: the screen closed, or a stop whose 5 s wait ran out.
+    if (liveRef.current !== live) return 'done';
+    if (AppState.currentState !== 'active' || !session?.api_key) {
+      // No live voice now (plan changed, not set up, offline): free the mic and
+      // let the phone's engine take over, unless the user already stopped or left.
+      const handOver = !live.stopRequested && AppState.currentState === 'active';
+      if (handOver) {
+        live.stopRequested = true;
+        await recorder.stopRecording().catch(() => undefined);
+      }
+      live.finish();
+      return handOver ? 'fallback' : 'done';
+    }
+
+    // Soniox takes a temporary key in the protocols list (same as the web app).
+    const ws = new WebSocket(session.websocket_url, ['soniox-api-key', session.api_key]);
+    socket = ws;
+
+    ws.onopen = () => {
+      ws.send(
         JSON.stringify({
           model: session.model,
           audio_format: 'pcm_s16le',
@@ -169,12 +226,12 @@ export function useLiveVoice({
           language_hints: session.language_hints,
         }),
       );
-      // Audio recorded while connecting, so the first words aren't lost.
-      queue.splice(0).forEach((chunk) => socket.send(chunk));
+      // Audio recorded while we waited for the key and the connection.
+      queue.splice(0).forEach((chunk) => ws.send(chunk));
       endStream();
     };
 
-    socket.onmessage = (event) => {
+    ws.onmessage = (event) => {
       let message: SonioxMessage;
       try {
         message = JSON.parse(String(event.data));
@@ -198,43 +255,23 @@ export function useLiveVoice({
       if (message.finished) live.finish();
     };
 
-    socket.onclose = () => {
+    ws.onclose = () => {
       if (liveRef.current === live && !live.stopRequested) {
         notifyToast.warning('Voice input stopped: the connection dropped.', { title: 'Voice input' });
       }
       live.finish();
     };
 
-    liveRef.current = live;
-    try {
-      await recorder.startRecording({
-        sampleRate: SAMPLE_RATE,
-        channels: 1,
-        encoding: 'pcm_16bit',
-        interval: 250,
-        output: { primary: { enabled: false } },
-        onAudioStream: async ({ data }) => {
-          if (ended || typeof data !== 'string') return;
-          const chunk = toBytes(data);
-          if (socket.readyState === WebSocket.OPEN) socket.send(chunk);
-          else queue.push(chunk);
-        },
-      });
-    } catch {
-      liveRef.current = null;
-      socket.onclose = null;
-      socket.close();
-      return 'fallback';
+    clearTimeout(timer);
+    if (live.stopRequested) {
+      // Stopped before the key came: Soniox still gets 5 s for the last words.
+      timer = setTimeout(live.finish, 5000);
+    } else {
+      // The key allows max_seconds of audio, counted from the first recorded
+      // chunk; wrap up just before it runs out.
+      const left = ((session.max_seconds || 120) - 2) * 1000 - (Date.now() - recordingStartedAt);
+      timer = setTimeout(live.stop, Math.max(0, left));
     }
-    // The socket failed while the recorder was starting.
-    if (liveRef.current !== live) {
-      recorder.stopRecording().catch(() => undefined);
-      return 'done';
-    }
-
-    onStart();
-    // The key allows max_seconds of audio; wrap up just before it runs out.
-    timer = setTimeout(live.stop, ((session.max_seconds || 120) - 2) * 1000);
     return 'live';
   };
 
