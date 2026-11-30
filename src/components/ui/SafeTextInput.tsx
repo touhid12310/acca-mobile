@@ -79,7 +79,6 @@ function useUncontrolledSync<P extends SyncProps>(
   const latestValue = useRef<string | undefined>(value);
   const latestProps = useRef<P>(props);
   const keystroke = useRef<{ valueBefore: string | undefined; propsBefore: P } | null>(null);
-  const [keystrokeTick, setKeystrokeTick] = useState(0);
 
   const remountWith = (next: string | undefined) => {
     nativeText.current = next;
@@ -95,24 +94,27 @@ function useUncontrolledSync<P extends SyncProps>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controlled, value]);
 
-  // Right after a keystroke: did the parent keep its old value although the
+  // A frame after a keystroke: did the parent keep its old value although the
   // field now shows something else? Then it refused the new characters
-  // (sanitising), so show what it kept.
-  useLayoutEffect(() => {
+  // (sanitising), so show what it kept. Not checked in the keystroke's own
+  // render: inside a Portal (every Paper modal) the parent's new value arrives
+  // one commit later, which looked like a refusal, remounted a number field
+  // and sent focus to the form's first input.
+  const checkKeystroke = () => {
     const pending = keystroke.current;
     keystroke.current = null;
-    if (!pending || !controlled) return;
+    const value = latestValue.current;
+    if (!pending || value === undefined) return;
     const typed = nativeText.current ?? "";
     if (value === typed) return; // taken as typed
     if (value !== pending.valueBefore) return; // changed → handled above
-    const parentAnswered = props !== pending.propsBefore;
-    const numeric = NUMERIC_KEYBOARDS.has(String(props.keyboardType ?? ""));
+    const parentAnswered = latestProps.current !== pending.propsBefore;
+    const numeric = NUMERIC_KEYBOARDS.has(String(latestProps.current.keyboardType ?? ""));
     // No answer at all could just be a slower parent: keep the typed text.
     if (!parentAnswered && !numeric) return;
-    if (!isInsertionInto(value ?? "", typed)) return;
+    if (!isInsertionInto(value, typed)) return;
     remountWith(value);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keystrokeTick]);
+  };
 
   useLayoutEffect(() => {
     latestValue.current = value;
@@ -148,10 +150,12 @@ function useUncontrolledSync<P extends SyncProps>(
           valueBefore: latestValue.current,
           propsBefore: latestProps.current,
         };
+        requestAnimationFrame(checkKeystroke);
       }
       onChangeText?.(text);
-      setKeystrokeTick((n) => n + 1);
     },
+    // checkKeystroke reads only refs and stable setters, so any render's copy works.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [onChangeText],
   );
 
