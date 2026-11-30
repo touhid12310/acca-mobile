@@ -41,7 +41,8 @@ const ENABLED =
 /**
  * Recorded as a black screen: password / 2FA (profile, social 2FA step),
  * payment (billing — the EPS page is a web view, masked anyway), SMS text,
- * the lock settings and login activity (devices / IPs).
+ * the lock settings, login activity (devices / IPs) and the AI-assistant
+ * (MCP) personal token, shown once.
  */
 const PRIVATE_SCREENS = [
   "/profile",
@@ -49,6 +50,7 @@ const PRIVATE_SCREENS = [
   "/sms-import",
   "/app-lock",
   "/sessions",
+  "/ai-assistants",
   "/auth/callback",
 ];
 

@@ -44,6 +44,7 @@ import {
   Star,
   Wand2,
   MessageSquareText,
+  Bot,
   Fingerprint,
   Download,
 } from "lucide-react-native";
@@ -244,6 +245,14 @@ export default function MoreScreen() {
               : "Paste bank or wallet SMS as drafts",
           onPress: () => router.push("/sms-import" as never),
           tone: "success",
+        },
+        {
+          icon: Bot,
+          label: "AI assistants",
+          description: "Use AccountE in Claude or ChatGPT",
+          // Cast: typed routes regenerate on the next Metro start.
+          onPress: () => router.push("/ai-assistants" as never),
+          tone: "info",
         },
       ],
     },
