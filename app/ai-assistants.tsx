@@ -52,6 +52,7 @@ const CLIENTS: { key: ClientKey; label: string }[] = [
 const CAN_DO = [
   "Read your accounts, balances, transactions, budgets, goals, loans, schedules and reports.",
   "Add transactions. They ask first whether to add it to your ledger or save it as a draft for you to review.",
+  "Add and edit transfers, accounts, loans and loan payments, goals, budgets, schedules, categories and auto-rules.",
   "Edit, archive and restore transactions. Archived ones can be brought back for 30 days; nothing is deleted for good.",
   "Only while you have Premium. If it ends, connected assistants stop at once.",
 ];
@@ -313,7 +314,7 @@ export default function AiAssistantsScreen() {
         </Card>
 
         <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>
-          Connector URL
+          MCP URL
         </Text>
         <Card
           variant="elevated"
