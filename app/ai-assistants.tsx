@@ -314,7 +314,7 @@ export default function AiAssistantsScreen() {
         </Card>
 
         <Text style={[styles.sectionTitle, { color: colors.onSurfaceVariant }]}>
-          MCP URL
+          MCP Connector
         </Text>
         <Card
           variant="elevated"
