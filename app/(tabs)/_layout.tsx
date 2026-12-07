@@ -16,6 +16,10 @@ import { useTheme } from "../../src/contexts/ThemeContext";
 import { useAuth } from "../../src/contexts/AuthContext";
 import { radius, shadow, gradients } from "../../src/constants/theme";
 import { splitShadowStyle } from "../../src/components/ui/shadowSplit";
+import {
+  badgeCount,
+  usePendingReviewCount,
+} from "../../src/hooks/usePendingReviewCount";
 
 const TAB_ICONS: Record<string, LucideIcon> = {
   dashboard: LayoutGrid,
@@ -29,6 +33,7 @@ export default function TabsLayout() {
   const { colors, isDark } = useTheme();
   const { isAuthenticated, user, loading } = useAuth();
   const insets = useSafeAreaInsets();
+  const pendingCount = usePendingReviewCount();
 
   // Guard the whole tab group. Without this, a mid-session logout (the 30s
   // session poll calling forceLogout on a revoked/expired session) clears auth
@@ -135,6 +140,8 @@ export default function TabsLayout() {
         options={{
           title: "Activity",
           tabBarIcon: ({ focused }) => renderIcon("transactions", focused),
+          tabBarBadge: pendingCount > 0 ? badgeCount(pendingCount) : undefined,
+          tabBarBadgeStyle: styles.badge,
         }}
       />
       <Tabs.Screen
@@ -172,6 +179,18 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     height: 28,
+  },
+  // Same red pill as the Pending count on the Activity screen.
+  badge: {
+    backgroundColor: "#ef4444",
+    color: "#ffffff",
+    fontSize: 10,
+    fontWeight: "700",
+    height: 18,
+    minWidth: 18,
+    lineHeight: 17,
+    borderRadius: 9,
+    paddingHorizontal: 6,
   },
   centerIconWrap: {
     width: 54,

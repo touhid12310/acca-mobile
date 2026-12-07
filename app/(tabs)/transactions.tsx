@@ -70,6 +70,10 @@ import {
 } from "../../src/components/ui";
 import { BrandStrip } from "../../src/components";
 import transactionService from "../../src/services/transactionService";
+import {
+  badgeCount,
+  usePendingReviewCount,
+} from "../../src/hooks/usePendingReviewCount";
 import TransactionDetailsSheet from "../../src/components/transactions/TransactionDetailsSheet";
 import accountService from "../../src/services/accountService";
 import categoryService from "../../src/services/categoryService";
@@ -614,19 +618,8 @@ export default function TransactionsScreen() {
     };
   }, [period]);
 
-  // Pending-review count for the status pill badge
-  const { data: pendingCount = 0 } = useQuery({
-    queryKey: ["transactions", "pending_review", "count"],
-    queryFn: async () => {
-      const res = await transactionService.getAll({
-        status: "pending_review",
-        per_page: 1,
-      } as any);
-      const payload = res?.data as any;
-      return Number(payload?.data?.total ?? payload?.total ?? 0);
-    },
-    refetchInterval: 15000,
-  });
+  // Pending-review count for the status pill badge (shared with the tab bar)
+  const pendingCount = usePendingReviewCount();
 
   // User's inbound email alias — surfaced when viewing pending drafts
   const { data: settingsData } = useQuery({
@@ -1125,7 +1118,7 @@ export default function TransactionsScreen() {
                     },
                   ]}
                 >
-                  {pendingCount > 99 ? "99+" : pendingCount}
+                  {badgeCount(pendingCount)}
                 </Text>
               </View>
             )}
