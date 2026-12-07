@@ -1,6 +1,6 @@
 import React from "react";
 import { Tabs, Redirect } from "expo-router";
-import { View, StyleSheet, Platform } from "react-native";
+import { View, Text, StyleSheet, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import {
@@ -51,6 +51,7 @@ export default function TabsLayout() {
     tabName: string,
     focused: boolean,
     isCenter: boolean = false,
+    badge?: string,
   ) => {
     const Icon = TAB_ICONS[tabName];
     if (!Icon) return null;
@@ -90,6 +91,19 @@ export default function TabsLayout() {
           color={focused ? colors.primary : colors.onSurfaceVariant}
           strokeWidth={focused ? 2.4 : 2}
         />
+        {badge ? (
+          <View style={[styles.badge, { borderColor: colors.surface }]}>
+            <LinearGradient
+              colors={gradients.danger as any}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            <Text style={styles.badgeText} allowFontScaling={false}>
+              {badge}
+            </Text>
+          </View>
+        ) : null}
       </View>
     );
   };
@@ -139,9 +153,15 @@ export default function TabsLayout() {
         name="transactions"
         options={{
           title: "Activity",
-          tabBarIcon: ({ focused }) => renderIcon("transactions", focused),
-          tabBarBadge: pendingCount > 0 ? badgeCount(pendingCount) : undefined,
-          tabBarBadgeStyle: styles.badge,
+          tabBarIcon: ({ focused }) =>
+            renderIcon(
+              "transactions",
+              focused,
+              false,
+              pendingCount > 0 ? badgeCount(pendingCount) : undefined,
+            ),
+          tabBarAccessibilityLabel:
+            pendingCount > 0 ? `Activity, ${pendingCount} pending` : undefined,
         }}
       />
       <Tabs.Screen
@@ -180,17 +200,31 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     height: 28,
   },
-  // Same red pill as the Pending count on the Activity screen.
+  // Notification-bell style badge on the icon's top-right corner; anchored by
+  // `left` so a wider "99+" grows outward instead of over the icon.
   badge: {
-    backgroundColor: "#ef4444",
+    position: "absolute",
+    top: -8,
+    left: 15,
+    minWidth: 21,
+    height: 21,
+    borderRadius: 11,
+    borderWidth: 2,
+    paddingHorizontal: 5,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  badgeText: {
     color: "#ffffff",
-    fontSize: 10,
+    fontSize: 11,
+    lineHeight: 13,
     fontWeight: "700",
-    height: 18,
-    minWidth: 18,
-    lineHeight: 17,
-    borderRadius: 9,
-    paddingHorizontal: 6,
+    letterSpacing: 0.2,
+    fontVariant: ["tabular-nums"],
+    // Android adds font padding that pushes digits off-centre.
+    includeFontPadding: false,
+    textAlignVertical: "center",
   },
   centerIconWrap: {
     width: 54,
